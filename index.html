@@ -1,0 +1,1177 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>BourseVision — Analyseur de portefeuille Fortuneo</title>
+<script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+<style>
+  html { scroll-behavior: smooth; }
+  body {
+    background-color: #020617;
+    color: #e2e8f0;
+    font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    background-image: radial-gradient(circle at 1px 1px, rgba(139,92,246,0.15) 1px, transparent 0);
+    background-size: 24px 24px;
+  }
+  .grad-text {
+    background: linear-gradient(90deg,#06b6d4,#8b5cf6,#f43f5e);
+    -webkit-background-clip: text; background-clip: text; color: transparent;
+  }
+  .grad-border { position: relative; background: #0f172a; border-radius: 1rem; }
+  .grad-border::before {
+    content: ""; position: absolute; inset: 0; border-radius: 1rem; padding: 1px;
+    background: linear-gradient(135deg, rgba(6,182,212,.5), rgba(139,92,246,.5), rgba(244,63,94,.5));
+    -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+    -webkit-mask-composite: xor; mask-composite: exclude; pointer-events: none;
+  }
+  .card { transition: transform .3s ease, box-shadow .3s ease; }
+  .card:hover { transform: translateY(-3px); box-shadow: 0 20px 40px -10px rgba(139,92,246,0.25), 0 0 0 1px rgba(6,182,212,0.3); }
+  details[open] summary .chev { transform: rotate(180deg); }
+  .chev { transition: transform .25s ease; }
+  .pulse-dot { width: 8px; height: 8px; border-radius: 9999px; background: #10b981; box-shadow: 0 0 0 0 rgba(16,185,129,.7); animation: pulse 1.6s infinite; }
+  @keyframes pulse { 0% { box-shadow: 0 0 0 0 rgba(16,185,129,.7); } 70% { box-shadow: 0 0 0 12px rgba(16,185,129,0); } 100% { box-shadow: 0 0 0 0 rgba(16,185,129,0); } }
+  .scrollbar::-webkit-scrollbar { height: 8px; width: 8px; }
+  .scrollbar::-webkit-scrollbar-thumb { background: linear-gradient(180deg,#06b6d4,#8b5cf6); border-radius: 4px; }
+  .scrollbar::-webkit-scrollbar-track { background: #0f172a; }
+  .back-top { position: fixed; bottom: 24px; right: 24px; z-index: 60; opacity: 0; pointer-events: none; transition: opacity .3s; }
+  .back-top.show { opacity: 1; pointer-events: auto; }
+  .chat-msg { animation: slideIn .3s ease; }
+  @keyframes slideIn { from { opacity:0; transform: translateY(8px);} to { opacity:1; transform: translateY(0);} }
+  .nav-link.active { background: linear-gradient(90deg, rgba(6,182,212,.15), rgba(139,92,246,.15)); color: #67e8f9; }
+  input[type="file"]::file-selector-button {
+    background: linear-gradient(90deg,#06b6d4,#8b5cf6); color: white; border: 0;
+    padding: .5rem 1rem; border-radius: .5rem; cursor: pointer; margin-right: 1rem; font-weight: 600;
+  }
+  .row-click { cursor: pointer; transition: background .15s; }
+  .row-click:hover { background: rgba(6,182,212,.08); }
+  .spinner { width: 32px; height: 32px; border: 3px solid #334155; border-top-color: #06b6d4; border-radius: 50%; animation: spin 1s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .badge { display:inline-block; padding: 2px 8px; border-radius: 9999px; font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; }
+</style>
+</head>
+<body class="min-h-screen">
+
+<header class="sticky top-0 z-50 backdrop-blur-lg bg-slate-950/70 border-b border-slate-800">
+  <div class="max-w-7xl mx-auto px-4 py-3 flex items-center justify-between gap-4">
+    <a href="#accueil" class="flex items-center gap-2 font-bold text-lg">
+      <span class="inline-block w-8 h-8 rounded-lg bg-gradient-to-br from-cyan-400 via-violet-500 to-rose-500 flex items-center justify-center">📈</span>
+      <span class="grad-text">BourseVision</span>
+    </a>
+    <nav id="mainNav" class="hidden md:flex items-center gap-1 text-sm"></nav>
+    <button id="mobileMenuBtn" class="md:hidden p-2 rounded-lg border border-slate-700">☰</button>
+  </div>
+  <div id="mobileMenu" class="md:hidden hidden border-t border-slate-800 px-4 py-2"></div>
+</header>
+
+<main class="max-w-7xl mx-auto px-4 py-8 space-y-20">
+
+  <!-- ACCUEIL -->
+  <section id="accueil" class="space-y-6">
+    <div class="text-center space-y-4 py-8">
+      <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full border border-cyan-500/30 bg-cyan-500/10 text-cyan-300 text-xs">
+        <span class="pulse-dot"></span>
+        <span>Données réelles Yahoo Finance</span>
+      </div>
+      <h1 class="text-4xl md:text-6xl font-black leading-tight">
+        Analysez votre portefeuille <span class="grad-text">Fortuneo</span><br>
+        en profondeur
+      </h1>
+      <p class="text-slate-400 max-w-2xl mx-auto">
+        Importez votre CSV Fortuneo et cliquez sur n'importe quelle ligne pour obtenir prix réel, MM200, zone d'achat, dividendes, actualités, calendrier des résultats et l'avis d'une IA — directement depuis Internet.
+      </p>
+      <div class="flex flex-wrap gap-3 justify-center pt-4">
+        <a href="#portefeuille" class="px-5 py-2.5 rounded-lg font-semibold bg-gradient-to-r from-cyan-500 to-violet-600 hover:from-cyan-400 hover:to-violet-500 transition">📂 Importer mon CSV</a>
+        <a href="#ia" class="px-5 py-2.5 rounded-lg font-semibold border border-slate-700 hover:border-rose-500 transition">🤖 Parler à l'IA</a>
+      </div>
+    </div>
+    <div id="kpiGrid" class="grid grid-cols-2 md:grid-cols-4 gap-4"></div>
+  </section>
+
+  <!-- PORTEFEUILLE -->
+  <section id="portefeuille" class="space-y-6">
+    <h2 class="text-3xl font-bold">Mon portefeuille <span class="grad-text">Fortuneo</span></h2>
+    <div class="grad-border p-6 space-y-4">
+      <div>
+        <label class="block text-sm text-slate-400 mb-2">Importer un fichier Fortuneo (XLS, XLSX, CSV…)</label>
+        <div class="flex gap-2 items-stretch flex-wrap">
+          <input type="file" id="csvInput" accept=".csv,.txt,.tsv,.xls,.xlsx,.xlsm" class="flex-1 min-w-[200px] text-sm bg-slate-900 rounded-lg p-2 border border-slate-700">
+          <button id="resetFileBtn" type="button" class="px-4 py-2 rounded-lg text-sm font-semibold border border-rose-500/40 text-rose-300 hover:bg-rose-500/10 transition flex items-center gap-2">
+            <span>🗑️</span><span>Réinitialiser</span>
+          </button>
+        </div>
+        <p class="text-xs text-slate-500 mt-2">✅ Tous les formats Fortuneo sont supportés nativement : <strong>.xls</strong>, <strong>.xlsx</strong>, <strong>.csv</strong>. Colonnes reconnues : Libellé, Cours, Dev, Qté, PRU, Valorisation, +/- values, +/- values (%), Poids, ISIN.</p>
+      </div>
+      <details class="border border-slate-700 rounded-lg p-3">
+        <summary class="cursor-pointer font-semibold flex justify-between items-center">📋 Format attendu (exemple Fortuneo) <span class="chev">▾</span></summary>
+        <div class="text-xs text-slate-400 mt-3 space-y-2">
+          <p>L'application lit directement le fichier Excel exporté depuis Fortuneo. La première ligne contenant les bons en-têtes est détectée automatiquement (les éventuelles lignes de garde au-dessus sont ignorées).</p>
+          <pre class="overflow-auto scrollbar bg-slate-950 p-3 rounded border border-slate-800">Libellé	Cours	Dev	Qté	PRU	Valorisation	+/- values	+/- values (%)	Poids	ISIN
+TOTALENERGIES SE	58,30	EUR	25	45,20	1457,50	+327,50	+29,00	8,5	FR0000120271</pre>
+        </div>
+      </details>
+      <div id="parseStatus" class="text-sm"></div>
+    </div>
+
+    <div id="portfolioEmpty" class="text-center text-slate-500 py-12">
+      <div class="text-6xl mb-3">📂</div>
+      <p class="text-lg">Aucun portefeuille chargé</p>
+      <p class="text-sm mt-2">Importez votre fichier Fortuneo ci-dessus pour démarrer l'analyse</p>
+    </div>
+
+    <div id="portfolioContent" class="hidden space-y-4">
+      <div id="portfolioKpis" class="grid grid-cols-2 md:grid-cols-4 gap-3"></div>
+      <div class="grad-border p-4 overflow-auto scrollbar">
+        <div class="flex items-center justify-between mb-3 px-2">
+          <h3 class="font-semibold">📋 Mes positions <span class="text-xs text-slate-400 font-normal">(cliquez sur une ligne pour l'analyser en détail)</span></h3>
+          <button id="clearBtn" class="text-xs text-rose-400 hover:text-rose-300">✕ Effacer</button>
+        </div>
+        <table class="w-full text-sm">
+          <thead id="portfolioThead" class="text-slate-400"></thead>
+          <tbody id="portfolioTbody"></tbody>
+        </table>
+      </div>
+      <div class="grid md:grid-cols-2 gap-4">
+        <div class="grad-border p-4"><h3 class="font-semibold mb-3">Répartition par position</h3><div class="h-72"><canvas id="allocChart"></canvas></div></div>
+        <div class="grad-border p-4"><h3 class="font-semibold mb-3">+/- values par ligne</h3><div class="h-72"><canvas id="pmvChart"></canvas></div></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- DETAIL ACTION -->
+  <section id="detail" class="space-y-6 hidden">
+    <div class="flex items-center justify-between flex-wrap gap-4">
+      <div>
+        <h2 id="detailNom" class="text-3xl font-bold"></h2>
+        <p id="detailMeta" class="text-slate-400"></p>
+      </div>
+      <div class="flex gap-2">
+        <button id="refreshBtn" class="px-3 py-2 rounded-lg border border-slate-700 hover:border-cyan-500 text-sm">🔄 Actualiser</button>
+        <button onclick="fermerDetail()" class="px-3 py-2 rounded-lg border border-slate-700 hover:border-rose-500 text-sm">✕ Fermer</button>
+      </div>
+    </div>
+
+    <div id="detailLoader" class="text-center py-12 hidden">
+      <div class="spinner mx-auto"></div>
+      <p class="text-slate-400 mt-3 text-sm" id="loaderMsg">Récupération des données depuis Internet…</p>
+    </div>
+
+    <div id="detailBody" class="space-y-6 hidden">
+      <div id="detailKpis" class="grid grid-cols-2 md:grid-cols-4 gap-3"></div>
+
+      <div class="grad-border p-4 md:p-6">
+        <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
+          <h3 class="font-semibold">Graphique avec MM50 & MM200</h3>
+          <div class="flex flex-wrap gap-2" id="detailPeriods"></div>
+        </div>
+        <div class="h-96"><canvas id="priceChart"></canvas></div>
+      </div>
+
+      <div class="grad-border p-5 bg-gradient-to-br from-emerald-950/30 to-cyan-950/30">
+        <h3 class="font-semibold mb-3 flex items-center gap-2">🎯 Zone d'achat suggérée <span class="text-xs text-slate-500 font-normal">(analyse technique automatique)</span></h3>
+        <div id="buyZone" class="space-y-2"></div>
+      </div>
+
+      <div class="grid md:grid-cols-2 gap-4">
+        <div class="grad-border p-4">
+          <h3 class="font-semibold mb-3">📊 Volumes 3 mois</h3>
+          <div class="h-60"><canvas id="volumeChart"></canvas></div>
+        </div>
+        <div class="grad-border p-4">
+          <h3 class="font-semibold mb-3">💵 Dividendes payés</h3>
+          <div id="dividendsBox" class="space-y-2"></div>
+        </div>
+      </div>
+
+      <div class="grad-border p-5">
+        <h3 class="font-semibold mb-3">📈 Indicateurs techniques</h3>
+        <div id="indicatorsGrid" class="grid grid-cols-2 md:grid-cols-4 gap-3"></div>
+      </div>
+
+      <div class="grad-border p-5">
+        <h3 class="font-semibold mb-4">📅 Résultats financiers</h3>
+        <div class="grid md:grid-cols-2 gap-4">
+          <div>
+            <h4 class="text-sm text-slate-400 mb-2">Derniers résultats publiés</h4>
+            <div id="lastEarnings" class="space-y-1 text-sm"></div>
+          </div>
+          <div>
+            <h4 class="text-sm text-slate-400 mb-2">Prochaines publications attendues</h4>
+            <div id="nextEarnings" class="space-y-1 text-sm"></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="grad-border p-5">
+        <h3 class="font-semibold mb-3">📰 Actualités & ressources externes</h3>
+        <p class="text-xs text-slate-500 mb-3">Cliquez sur un lien pour ouvrir la source dans un nouvel onglet (news, contrats, RSS, espace investisseurs).</p>
+        <div id="newsLinks" class="grid grid-cols-1 md:grid-cols-2 gap-3"></div>
+      </div>
+
+      <div class="grad-border p-5 bg-gradient-to-br from-violet-950/30 to-rose-950/30">
+        <h3 class="font-semibold mb-3 flex items-center gap-2">🤖 Analyse IA personnalisée</h3>
+        <div id="aiAnalysis" class="text-sm text-slate-300 space-y-2"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- RECHERCHE -->
+  <section id="recherche" class="space-y-6">
+    <h2 class="text-3xl font-bold">Recherche <span class="grad-text">rapide</span></h2>
+    <p class="text-slate-400">Vous ne possédez pas l'action ? Cherchez n'importe quelle valeur par nom, ticker ou ISIN.</p>
+    <div class="grad-border p-5">
+      <form id="searchForm" class="flex gap-2 flex-wrap">
+        <input id="searchInput" type="text" placeholder="Ex : Air Liquide, AI.PA, FR0000120073, AAPL…"
+               class="flex-1 min-w-[200px] bg-slate-900 border border-slate-700 rounded-lg px-4 py-2.5 text-sm focus:outline-none focus:border-cyan-500">
+        <button type="submit" class="px-5 py-2.5 rounded-lg font-semibold bg-gradient-to-r from-cyan-500 to-violet-600">Analyser</button>
+      </form>
+      <div id="searchResults" class="mt-4 space-y-2"></div>
+    </div>
+  </section>
+
+  <!-- IA -->
+  <section id="ia" class="space-y-6">
+    <h2 class="text-3xl font-bold">Assistant <span class="grad-text">IA</span></h2>
+    <p class="text-slate-400">Posez vos questions sur vos positions, le portefeuille global ou les concepts boursiers.</p>
+    <div class="grad-border p-4 md:p-6">
+      <div id="chatBox" class="h-96 overflow-y-auto scrollbar space-y-3 mb-4 pr-2"></div>
+      <form id="chatForm" class="flex gap-2">
+        <input id="chatInput" type="text" placeholder="Ex : Mon portefeuille est-il diversifié ?"
+               class="flex-1 bg-slate-900 border border-slate-700 rounded-lg px-4 py-2.5 text-sm focus:outline-none focus:border-cyan-500">
+        <button type="submit" class="px-5 py-2.5 rounded-lg font-semibold bg-gradient-to-r from-cyan-500 to-rose-500 hover:brightness-110">Envoyer</button>
+      </form>
+      <div id="suggestions" class="flex flex-wrap gap-2 mt-3"></div>
+    </div>
+  </section>
+
+  <!-- FAQ -->
+  <section id="faq" class="space-y-6">
+    <h2 class="text-3xl font-bold">Questions <span class="grad-text">fréquentes</span></h2>
+    <div id="faqList" class="space-y-3"></div>
+  </section>
+
+  <!-- A PROPOS -->
+  <section id="apropos" class="space-y-6">
+    <h2 class="text-3xl font-bold">À <span class="grad-text">propos</span></h2>
+    <div class="grad-border p-6 space-y-3 text-slate-300 text-sm">
+      <p><strong class="grad-text">BourseVision</strong> est un outil 100 % gratuit et open source qui s'exécute entièrement dans votre navigateur.</p>
+      <p>Les données boursières (prix, volumes, dividendes) sont récupérées en direct via l'API publique de <strong>Yahoo Finance</strong> à travers un proxy CORS (<code>corsproxy.io</code>). Aucun compte ni clé API n'est requis.</p>
+      <p>Votre fichier CSV n'est <strong>jamais</strong> envoyé sur un serveur — il est lu uniquement dans votre navigateur.</p>
+      <p>⚠️ Cet outil est à but informatif uniquement et ne constitue pas un conseil en investissement.</p>
+    </div>
+  </section>
+
+</main>
+
+<footer class="border-t border-slate-800 mt-20 py-8 text-center text-slate-500 text-sm">
+  © 2026 BourseVision · Démo open source · Investir comporte des risques de perte en capital
+</footer>
+
+<button id="backTop" class="back-top w-11 h-11 rounded-full bg-gradient-to-br from-cyan-500 to-violet-600 shadow-lg shadow-violet-500/30 flex items-center justify-center font-bold">↑</button>
+
+<script>
+/* ============================================================
+   CONFIGURATION
+   ============================================================ */
+
+const SECTIONS = [
+  { id: "accueil", label: "Accueil" },
+  { id: "portefeuille", label: "Portefeuille" },
+  { id: "recherche", label: "Recherche" },
+  { id: "ia", label: "Assistant IA" },
+  { id: "faq", label: "FAQ" },
+  { id: "apropos", label: "À propos" }
+];
+
+// Proxy CORS public — alternatives : api.allorigins.win/raw?url=, corsproxy.io
+const CORS = "https://corsproxy.io/?url=";
+
+const FAQ_DATA = [
+  { q: "D'où viennent les données ?", a: "Toutes les cotations, volumes, dividendes et statistiques sont récupérés en direct via l'API publique de Yahoo Finance, à travers un proxy CORS (corsproxy.io). Aucune clé API n'est nécessaire." },
+  { q: "Comment exporter mon CSV depuis Fortuneo ?", a: "Connectez-vous à votre compte Fortuneo > Portefeuille > Mes positions > bouton 'Exporter'. Si le fichier est en .xls, ouvrez-le dans Excel/LibreOffice et enregistrez-le en CSV (séparé par tabulations)." },
+  { q: "Que représente la 'zone d'achat' affichée ?", a: "C'est une suggestion technique basée sur le repli vers la MM200, le retracement de Fibonacci 38,2-61,8% et le plus bas des 52 dernières semaines. Ce n'est pas un conseil financier — c'est un repère statistique." },
+  { q: "Pourquoi certaines actions ne sont pas trouvées ?", a: "Yahoo Finance ne couvre pas 100 % des valeurs (notamment les fonds non cotés, certains warrants ou produits structurés). Essayez la recherche manuelle avec le ticker exact (ex : AI.PA pour Air Liquide)." },
+  { q: "Mes données sont-elles partagées ?", a: "Non. Votre fichier CSV est lu uniquement dans votre navigateur. Les requêtes envoyées au proxy ne contiennent que des tickers publics, jamais vos données personnelles." }
+];
+
+/* ============================================================
+   ÉTAT GLOBAL
+   ============================================================ */
+
+let portfolio = [];        // Lignes lues depuis le CSV
+let currentTicker = null;  // Ticker de l'action affichée en détail
+let currentRange = "1y";
+let priceChart, volumeChart, allocChart, pmvChart;
+const tickerCache = {};    // ISIN/libellé -> {symbol, name, exchange}
+const dataCache = {};      // symbol -> données Yahoo brutes
+
+/* ============================================================
+   UTILITAIRES
+   ============================================================ */
+
+function num(s) {
+  if (s == null) return 0;
+  if (typeof s === "number") return s;
+  let str = String(s).replace(/\s/g, "").replace(/€|\$|EUR|USD|GBP|CHF/gi, "").replace(/%/g, "");
+  return parseFloat(str.replace(",", ".")) || 0;
+}
+function fmt(n, dec = 2) {
+  if (n == null || isNaN(n)) return "—";
+  return Number(n).toLocaleString("fr-FR", { minimumFractionDigits: dec, maximumFractionDigits: dec });
+}
+function fmtBig(n) {
+  if (!n) return "—";
+  if (n >= 1e12) return fmt(n / 1e12, 2) + " B"; // billion = milliard en EN, on garde "B" pour milliards
+  if (n >= 1e9) return fmt(n / 1e9, 2) + " Md";
+  if (n >= 1e6) return fmt(n / 1e6, 2) + " M";
+  return fmt(n, 0);
+}
+function colorVal(n) { return n >= 0 ? "text-emerald-400" : "text-rose-400"; }
+function dateFR(ts) {
+  if (!ts) return "—";
+  const d = new Date(ts * 1000);
+  return d.toLocaleDateString("fr-FR", { day: "2-digit", month: "short", year: "numeric" });
+}
+function normalizeHeader(h) {
+  return String(h || "").trim().toLowerCase()
+    .normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^a-z0-9+/%\- ]/g, "")
+    .replace(/\s+/g, " ");
+}
+function pickField(row, aliases) {
+  for (const k in row) {
+    const nk = normalizeHeader(k);
+    if (aliases.some(a => nk === a || nk.includes(a))) return row[k];
+  }
+  return "";
+}
+
+/* ============================================================
+   NAVIGATION
+   ============================================================ */
+
+function buildNav() {
+  const nav = document.getElementById("mainNav");
+  const mob = document.getElementById("mobileMenu");
+  nav.innerHTML = SECTIONS.map(s => `<a href="#${s.id}" class="nav-link px-3 py-2 rounded-lg hover:bg-slate-800 transition text-slate-300">${s.label}</a>`).join("");
+  mob.innerHTML = `<div class="flex flex-col gap-1 py-2">${SECTIONS.map(s => `<a href="#${s.id}" class="nav-link px-3 py-2 rounded-lg hover:bg-slate-800 text-slate-300">${s.label}</a>`).join("")}</div>`;
+  document.getElementById("mobileMenuBtn").onclick = () => mob.classList.toggle("hidden");
+  mob.querySelectorAll("a").forEach(a => a.onclick = () => mob.classList.add("hidden"));
+}
+
+/* ============================================================
+   KPIs ACCUEIL (basé sur portefeuille réel)
+   ============================================================ */
+
+function buildKPIs() {
+  const grid = document.getElementById("kpiGrid");
+  if (!portfolio.length) {
+    const kpis = [
+      { l: "Lignes en portefeuille", v: "0", s: "Importez votre CSV", g: "from-cyan-500 to-blue-600", i: "📂" },
+      { l: "Valorisation totale", v: "—", s: "En attente", g: "from-emerald-500 to-cyan-600", i: "💰" },
+      { l: "+/- values latentes", v: "—", s: "En attente", g: "from-violet-500 to-purple-600", i: "📊" },
+      { l: "Performance globale", v: "—", s: "En attente", g: "from-rose-500 to-pink-600", i: "🚀" }
+    ];
+    grid.innerHTML = kpis.map(k => kpiCard(k)).join("");
+    return;
+  }
+  const total = portfolio.reduce((a, p) => a + p.valor, 0);
+  const totalInvest = portfolio.reduce((a, p) => a + p.pa * p.qty, 0);
+  const pmv = total - totalInvest;
+  const pmvPct = totalInvest > 0 ? (pmv / totalInvest) * 100 : 0;
+  const kpis = [
+    { l: "Lignes en portefeuille", v: portfolio.length, s: portfolio.filter(p => p.pmv >= 0).length + " en gain", g: "from-cyan-500 to-blue-600", i: "📂" },
+    { l: "Valorisation totale", v: fmt(total, 0) + " €", s: "Investi : " + fmt(totalInvest, 0) + " €", g: "from-emerald-500 to-cyan-600", i: "💰" },
+    { l: "+/- values latentes", v: (pmv >= 0 ? "+" : "") + fmt(pmv, 0) + " €", s: "Hors dividendes", g: pmv >= 0 ? "from-emerald-500 to-cyan-600" : "from-rose-500 to-orange-600", i: pmv >= 0 ? "📈" : "📉" },
+    { l: "Performance globale", v: (pmvPct >= 0 ? "+" : "") + pmvPct.toFixed(2) + "%", s: "Depuis l'achat", g: "from-violet-500 to-purple-600", i: "🚀" }
+  ];
+  grid.innerHTML = kpis.map(k => kpiCard(k)).join("");
+}
+function kpiCard(k) {
+  return `<div class="card grad-border p-5 relative overflow-hidden">
+    <div class="absolute -top-4 -right-4 w-24 h-24 rounded-full bg-gradient-to-br ${k.g} opacity-20 blur-2xl"></div>
+    <div class="flex items-start justify-between">
+      <div>
+        <div class="text-xs text-slate-400 uppercase tracking-wide">${k.l}</div>
+        <div class="text-2xl md:text-3xl font-bold mt-2 grad-text">${k.v}</div>
+        <div class="text-xs text-slate-500 mt-1">${k.s}</div>
+      </div>
+      <div class="text-3xl">${k.i}</div>
+    </div>
+  </div>`;
+}
+
+/* ============================================================
+   IMPORT CSV
+   ============================================================ */
+
+document.getElementById("csvInput").addEventListener("change", (e) => {
+  const f = e.target.files[0];
+  if (!f) return;
+  const ext = f.name.split(".").pop().toLowerCase();
+  const reader = new FileReader();
+  setStatus("⏳ Lecture du fichier " + f.name + "…", "info");
+
+  if (["xls", "xlsx", "xlsm", "xlsb", "ods"].includes(ext)) {
+    // Lecture binaire pour Excel via SheetJS
+    reader.onload = (ev) => {
+      try {
+        const data = new Uint8Array(ev.target.result);
+        const wb = XLSX.read(data, { type: "array", cellDates: false, cellNF: false, cellText: true });
+        // On essaie chaque feuille jusqu'à trouver une ligne d'entête valide
+        let rows = [];
+        for (const name of wb.SheetNames) {
+          const sheet = wb.Sheets[name];
+          // header:1 -> tableau 2D, on cherchera nous-même la ligne d'entête
+          const arr = XLSX.utils.sheet_to_json(sheet, { header: 1, defval: "", raw: false, blankrows: false });
+          if (arr.length) {
+            rows = arr;
+            break;
+          }
+        }
+        if (!rows.length) throw new Error("Fichier Excel vide");
+        parseRows(rows);
+      } catch (err) {
+        console.error(err);
+        setStatus("❌ Erreur lecture Excel : " + err.message, "err");
+      }
+    };
+    reader.readAsArrayBuffer(f);
+  } else {
+    // CSV / TSV / TXT
+    reader.onload = (ev) => parseCSV(ev.target.result);
+    reader.readAsText(f, "ISO-8859-1");
+  }
+});
+
+function setStatus(msg, type = "info") {
+  const el = document.getElementById("parseStatus");
+  const colors = { info: "text-cyan-300", ok: "text-emerald-400", warn: "text-amber-400", err: "text-rose-400" };
+  el.className = "text-sm " + colors[type];
+  el.innerHTML = msg;
+}
+
+function parseCSV(text) {
+  const lines = text.replace(/^\uFEFF/, "").split(/\r?\n/).filter(l => l.trim().length > 0);
+  if (!lines.length) { setStatus("Fichier vide", "err"); return; }
+  // Détection séparateur : tabulation > ; > ,
+  const first = lines[0];
+  const sep = first.includes("\t") ? "\t" : first.includes(";") ? ";" : ",";
+  const rows = lines.map(l => l.split(sep).map(c => String(c).trim().replace(/^"|"$/g, "")));
+  parseRows(rows);
+}
+
+// Accepte un tableau 2D (lignes de cellules) qu'il provienne du CSV ou de SheetJS
+function parseRows(rows) {
+  if (!rows.length) { setStatus("Fichier vide", "err"); return; }
+
+  // 1. Trouver la ligne d'entête : doit contenir au moins "libelle" + ("isin" OU "pru" OU "qte")
+  let headerIdx = -1;
+  let headers = null;
+  for (let i = 0; i < Math.min(rows.length, 40); i++) {
+    const candidate = rows[i].map(c => normalizeHeader(c));
+    const hasLib = candidate.some(c => c.includes("libelle") || c.includes("designation"));
+    const hasKey = candidate.some(c => c === "isin" || c.includes("pru") || c === "qte" || c.includes("quantite"));
+    if (hasLib && hasKey) {
+      headerIdx = i;
+      headers = rows[i].map(c => String(c).trim());
+      break;
+    }
+  }
+  if (headerIdx === -1) {
+    setStatus("❌ Impossible de trouver la ligne d'en-tête. Vérifiez que le fichier contient les colonnes Libellé, Qté/PRU/ISIN.", "err");
+    return;
+  }
+
+  // 2. Construire les objets ligne en mappant nom de colonne -> valeur
+  const dataRows = rows.slice(headerIdx + 1).map(cells => {
+    const o = {};
+    headers.forEach((h, i) => o[h] = cells[i] != null ? String(cells[i]) : "");
+    return o;
+  });
+
+  // 3. Parser chaque ligne
+  portfolio = dataRows.map(r => {
+    const lib = pickField(r, ["libelle", "designation", "nom"]);
+    const isin = pickField(r, ["isin", "code isin"]);
+    const qty = num(pickField(r, ["qte", "quantite", "nombre"]));
+    const pa = num(pickField(r, ["pru", "prix dachat", "prix achat", "prix de revient", "prix revient"]));
+    const coursVal = num(pickField(r, ["cours", "cours actuel", "derniere cotation"]));
+    const valorisation = num(pickField(r, ["valorisation", "valo"]));
+    const pmvRaw = num(pickField(r, ["+/- values", "+/-value", "pmv", "plus moins value"]));
+    const pmvPctRaw = num(pickField(r, ["+/- values (%)", "performance", "pmv %"]));
+    const dev = (pickField(r, ["dev", "devise"]) || "EUR").toUpperCase().trim();
+    const poids = num(pickField(r, ["poids", "% portefeuille"]));
+
+    const valor = valorisation || qty * coursVal;
+    const paFinal = pa || (qty > 0 ? (coursVal * qty - pmvRaw) / qty : 0);
+    const pmv = pmvRaw || (coursVal - paFinal) * qty;
+    const pmvPct = paFinal > 0 ? ((coursVal - paFinal) / paFinal) * 100 : pmvPctRaw;
+
+    return { isin, lib, qty, pa: paFinal, cours: coursVal, valor, pmv, pmvPct, dev, poids };
+  }).filter(p => {
+    if (!p.lib || p.qty <= 0) return false;
+    // Exclure uniquement les lignes de TOTAUX Fortuneo (pas TOTALENERGIES !)
+    const lib = p.lib.trim().toLowerCase();
+    const isTotalRow = /^total$/.test(lib)
+      || /^total\s+(portefeuille|positions?|valorisation|general|général|especes|espèces|titres)/.test(lib)
+      || /^sous[- ]?total/.test(lib)
+      || /^valorisation\s+(totale|globale)/.test(lib);
+    return !isTotalRow;
+  });
+
+  if (!portfolio.length) {
+    setStatus(`❌ En-tête trouvée ligne ${headerIdx + 1} mais aucune ligne de position valide. Vérifiez que les colonnes Qté/PRU contiennent bien des nombres.`, "err");
+    return;
+  }
+  setStatus(`✅ <strong>${portfolio.length} positions importées</strong> — cliquez sur une ligne pour l'analyser`, "ok");
+  renderPortfolio();
+  buildKPIs();
+}
+
+function resetPortfolio() {
+  portfolio = [];
+  // Reset l'input file pour pouvoir réimporter le même fichier
+  const inp = document.getElementById("csvInput");
+  if (inp) inp.value = "";
+  // Vider les caches Yahoo aussi
+  Object.keys(dataCache).forEach(k => delete dataCache[k]);
+  Object.keys(tickerCache).forEach(k => delete tickerCache[k]);
+  // Fermer le détail si ouvert
+  fermerDetail();
+  renderPortfolio();
+  buildKPIs();
+  setStatus("🗑️ Portefeuille et caches réinitialisés — vous pouvez réimporter un fichier", "info");
+}
+document.getElementById("clearBtn").onclick = resetPortfolio;
+document.getElementById("resetFileBtn").onclick = resetPortfolio;
+
+/* ============================================================
+   AFFICHAGE PORTEFEUILLE
+   ============================================================ */
+
+function renderPortfolio() {
+  if (!portfolio.length) {
+    document.getElementById("portfolioEmpty").classList.remove("hidden");
+    document.getElementById("portfolioContent").classList.add("hidden");
+    return;
+  }
+  document.getElementById("portfolioEmpty").classList.add("hidden");
+  document.getElementById("portfolioContent").classList.remove("hidden");
+
+  const total = portfolio.reduce((a, p) => a + p.valor, 0);
+  const totalInvest = portfolio.reduce((a, p) => a + p.pa * p.qty, 0);
+  const totalPMV = total - totalInvest;
+  const totalPMVp = totalInvest > 0 ? (totalPMV / totalInvest) * 100 : 0;
+
+  document.getElementById("portfolioKpis").innerHTML = [
+    { l: "Valorisation", v: fmt(total, 0) + " €", c: "text-cyan-300" },
+    { l: "Investi", v: fmt(totalInvest, 0) + " €", c: "" },
+    { l: "+/- values", v: (totalPMV >= 0 ? "+" : "") + fmt(totalPMV, 0) + " €", c: colorVal(totalPMV) },
+    { l: "Performance", v: (totalPMVp >= 0 ? "+" : "") + totalPMVp.toFixed(2) + "%", c: colorVal(totalPMVp) }
+  ].map(k => `<div class="grad-border p-4"><div class="text-xs text-slate-400">${k.l}</div><div class="text-xl font-bold mt-1 ${k.c}">${k.v}</div></div>`).join("");
+
+  document.getElementById("portfolioThead").innerHTML = `<tr class="border-b border-slate-700 text-xs uppercase tracking-wider">
+    <th class="text-left py-2 px-2">Libellé</th>
+    <th class="text-right">Qté</th>
+    <th class="text-right">PRU</th>
+    <th class="text-right">Cours</th>
+    <th class="text-right">Valo</th>
+    <th class="text-right">+/- val</th>
+    <th class="text-right">%</th>
+    <th class="text-center">→</th>
+  </tr>`;
+  document.getElementById("portfolioTbody").innerHTML = portfolio.map((p, idx) => `
+    <tr class="row-click border-b border-slate-800" data-idx="${idx}">
+      <td class="py-3 px-2">
+        <div class="font-semibold">${p.lib}</div>
+        <div class="text-xs text-slate-500">${p.isin || "—"}</div>
+      </td>
+      <td class="text-right">${fmt(p.qty, 0)}</td>
+      <td class="text-right">${fmt(p.pa)}</td>
+      <td class="text-right">${fmt(p.cours)}</td>
+      <td class="text-right font-semibold">${fmt(p.valor, 0)} ${p.dev === "USD" ? "$" : "€"}</td>
+      <td class="text-right ${colorVal(p.pmv)} font-semibold">${p.pmv >= 0 ? "+" : ""}${fmt(p.pmv, 0)}</td>
+      <td class="text-right ${colorVal(p.pmvPct)} font-semibold">${p.pmvPct >= 0 ? "+" : ""}${p.pmvPct.toFixed(2)}%</td>
+      <td class="text-center text-cyan-400">▸</td>
+    </tr>`).join("");
+  document.querySelectorAll("[data-idx]").forEach(tr => tr.onclick = () => openDetailFromPortfolio(+tr.dataset.idx));
+
+  // Charts
+  if (allocChart) allocChart.destroy();
+  allocChart = new Chart(document.getElementById("allocChart"), {
+    type: "doughnut",
+    data: { labels: portfolio.map(p => p.lib.substring(0, 18)), datasets: [{
+      data: portfolio.map(p => +p.valor.toFixed(0)),
+      backgroundColor: ["#06b6d4", "#8b5cf6", "#f43f5e", "#f59e0b", "#10b981", "#ec4899", "#3b82f6", "#eab308", "#a855f7", "#14b8a6"]
+    }]},
+    options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { position: "right", labels: { color: "#cbd5e1", boxWidth: 12, font: { size: 11 } } } } }
+  });
+
+  if (pmvChart) pmvChart.destroy();
+  pmvChart = new Chart(document.getElementById("pmvChart"), {
+    type: "bar",
+    data: { labels: portfolio.map(p => p.lib.substring(0, 14)), datasets: [{ label: "+/- value €",
+      data: portfolio.map(p => +p.pmv.toFixed(0)),
+      backgroundColor: portfolio.map(p => p.pmv >= 0 ? "rgba(16,185,129,.7)" : "rgba(244,63,94,.7)") }] },
+    options: { responsive: true, maintainAspectRatio: false, indexAxis: "y", plugins: { legend: { display: false } },
+      scales: { x: { ticks: { color: "#64748b" }, grid: { color: "rgba(148,163,184,.08)" } },
+                y: { ticks: { color: "#cbd5e1", font: { size: 11 } }, grid: { display: false } } } }
+  });
+}
+
+/* ============================================================
+   YAHOO FINANCE — RECHERCHE & FETCH
+   ============================================================ */
+
+async function yahooSearch(query) {
+  const url = CORS + encodeURIComponent(`https://query2.finance.yahoo.com/v1/finance/search?q=${encodeURIComponent(query)}&quotesCount=5&newsCount=0`);
+  try {
+    const r = await fetch(url);
+    if (!r.ok) throw new Error("HTTP " + r.status);
+    const j = await r.json();
+    return j.quotes || [];
+  } catch (e) {
+    console.error("Yahoo search error", e);
+    return [];
+  }
+}
+
+async function yahooChart(symbol, range = "1y", interval = "1d") {
+  const cacheKey = `${symbol}_${range}_${interval}`;
+  if (dataCache[cacheKey] && (Date.now() - dataCache[cacheKey].ts < 60000)) {
+    return dataCache[cacheKey].data;
+  }
+  const url = CORS + encodeURIComponent(
+    `https://query1.finance.yahoo.com/v8/finance/chart/${symbol}?range=${range}&interval=${interval}&includePrePost=false&events=div%2Csplit`
+  );
+  const r = await fetch(url);
+  if (!r.ok) throw new Error("HTTP " + r.status);
+  const j = await r.json();
+  if (j.chart && j.chart.error) throw new Error(j.chart.error.description || "Symbole introuvable");
+  const result = j.chart.result && j.chart.result[0];
+  if (!result) throw new Error("Données vides");
+  dataCache[cacheKey] = { data: result, ts: Date.now() };
+  return result;
+}
+
+async function resolveTicker(line) {
+  // 1. cache
+  const ck = line.isin || line.lib;
+  if (tickerCache[ck]) return tickerCache[ck];
+
+  // 2. recherche via ISIN d'abord, puis libellé
+  let quotes = [];
+  if (line.isin) quotes = await yahooSearch(line.isin);
+  if (!quotes.length && line.lib) quotes = await yahooSearch(line.lib);
+
+  if (!quotes.length) return null;
+  // Préférer une action (EQUITY), puis Euronext Paris si valeur française
+  const sorted = quotes.sort((a, b) => {
+    const sa = (a.quoteType === "EQUITY" ? 10 : 0) + (a.exchange === "PAR" ? 5 : 0);
+    const sb = (b.quoteType === "EQUITY" ? 10 : 0) + (b.exchange === "PAR" ? 5 : 0);
+    return sb - sa;
+  });
+  const best = sorted[0];
+  const info = { symbol: best.symbol, name: best.longname || best.shortname || line.lib, exchange: best.exchDisp || best.exchange };
+  tickerCache[ck] = info;
+  return info;
+}
+
+/* ============================================================
+   DETAIL D'UNE ACTION
+   ============================================================ */
+
+async function openDetailFromPortfolio(idx) {
+  const line = portfolio[idx];
+  document.getElementById("detail").classList.remove("hidden");
+  document.getElementById("detailLoader").classList.remove("hidden");
+  document.getElementById("detailBody").classList.add("hidden");
+  document.getElementById("loaderMsg").textContent = "Recherche du ticker pour " + line.lib + "…";
+  document.getElementById("detailNom").textContent = line.lib;
+  document.getElementById("detailMeta").textContent = "Recherche en cours…";
+  setTimeout(() => document.getElementById("detail").scrollIntoView({ behavior: "smooth" }), 50);
+
+  try {
+    const info = await resolveTicker(line);
+    if (!info) throw new Error("Aucun ticker Yahoo Finance trouvé pour cette ligne. Essayez la recherche manuelle.");
+    currentTicker = info.symbol;
+    await loadAndRenderDetail(info, line);
+  } catch (e) {
+    document.getElementById("detailLoader").innerHTML = `
+      <div class="text-rose-400">❌ ${e.message}</div>
+      <p class="text-slate-400 mt-3 text-sm">Vous pouvez essayer la <a href="#recherche" class="text-cyan-400 underline">recherche manuelle</a> avec le ticker exact (ex: AI.PA pour Air Liquide).</p>`;
+  }
+}
+
+async function openDetailFromTicker(symbol) {
+  document.getElementById("detail").classList.remove("hidden");
+  document.getElementById("detailLoader").classList.remove("hidden");
+  document.getElementById("detailBody").classList.add("hidden");
+  document.getElementById("loaderMsg").textContent = "Chargement de " + symbol + "…";
+  currentTicker = symbol;
+  setTimeout(() => document.getElementById("detail").scrollIntoView({ behavior: "smooth" }), 50);
+  try {
+    const r = await yahooChart(symbol, "1d", "1m"); // pour avoir meta
+    const meta = r.meta;
+    const info = { symbol, name: meta.shortName || meta.longName || symbol, exchange: meta.fullExchangeName || meta.exchangeName };
+    await loadAndRenderDetail(info, null);
+  } catch (e) {
+    document.getElementById("detailLoader").innerHTML = `<div class="text-rose-400">❌ ${e.message}</div>`;
+  }
+}
+
+function fermerDetail() {
+  document.getElementById("detail").classList.add("hidden");
+  currentTicker = null;
+}
+
+async function loadAndRenderDetail(info, portfolioLine) {
+  document.getElementById("loaderMsg").textContent = "Téléchargement des cours et indicateurs depuis Yahoo Finance…";
+
+  // On charge 1 an de données pour pouvoir calculer la MM200
+  const data = await yahooChart(info.symbol, currentRange === "5y" ? "5y" : currentRange === "2y" ? "2y" : "1y", "1d");
+  const meta = data.meta;
+  const ts = data.timestamp || [];
+  const quote = data.indicators.quote[0];
+  const closes = quote.close.map((c, i) => c == null ? quote.close[i - 1] : c);
+  const opens = quote.open;
+  const highs = quote.high;
+  const lows = quote.low;
+  const vols = quote.volume;
+  const divs = data.events && data.events.dividends ? Object.values(data.events.dividends) : [];
+
+  const price = meta.regularMarketPrice;
+  const prevClose = meta.chartPreviousClose || meta.previousClose;
+  const change = ((price - prevClose) / prevClose) * 100;
+  const dayHigh = meta.regularMarketDayHigh;
+  const dayLow = meta.regularMarketDayLow;
+  const fiftyTwoHigh = meta.fiftyTwoWeekHigh || Math.max(...closes.filter(Boolean));
+  const fiftyTwoLow = meta.fiftyTwoWeekLow || Math.min(...closes.filter(Boolean));
+  const currency = meta.currency || "EUR";
+  const cur = currency === "USD" ? "$" : currency === "GBP" ? "£" : "€";
+
+  // Moyennes mobiles
+  const sma = (arr, n) => arr.map((_, i) => {
+    if (i < n - 1) return null;
+    const slice = arr.slice(i - n + 1, i + 1).filter(v => v != null);
+    if (slice.length < n) return null;
+    return slice.reduce((a, b) => a + b, 0) / n;
+  });
+  const mm50 = sma(closes, 50);
+  const mm200 = sma(closes, 200);
+  const mm50Last = mm50[mm50.length - 1];
+  const mm200Last = mm200[mm200.length - 1];
+
+  // RSI (14)
+  let gains = 0, losses = 0;
+  for (let i = closes.length - 14; i < closes.length; i++) {
+    const d = closes[i] - closes[i - 1];
+    if (d > 0) gains += d; else losses -= d;
+  }
+  const rs = losses === 0 ? 100 : (gains / 14) / (losses / 14);
+  const rsi = 100 - (100 / (1 + rs));
+
+  // Volatilité annualisée
+  const returns = [];
+  for (let i = 1; i < closes.length; i++) {
+    if (closes[i] && closes[i-1]) returns.push(Math.log(closes[i] / closes[i-1]));
+  }
+  const meanR = returns.reduce((a, b) => a + b, 0) / returns.length;
+  const stdR = Math.sqrt(returns.reduce((a, b) => a + (b - meanR) ** 2, 0) / returns.length);
+  const volat = stdR * Math.sqrt(252) * 100;
+
+  // En-tête
+  document.getElementById("detailNom").innerHTML = `${info.name} <span class="text-slate-500 text-xl font-normal">(${info.symbol})</span>`;
+  document.getElementById("detailMeta").innerHTML = `${info.exchange || "—"} · Devise ${currency} · <span class="${colorVal(change)}">${change >= 0 ? "▲" : "▼"} ${Math.abs(change).toFixed(2)}% aujourd'hui</span>`;
+
+  // KPIs
+  const ytdStart = closes.find(c => c != null);
+  const ytdChange = ytdStart ? ((price - ytdStart) / ytdStart) * 100 : 0;
+  document.getElementById("detailKpis").innerHTML = [
+    { l: "Cours", v: cur + fmt(price) },
+    { l: "Variation jour", v: (change >= 0 ? "+" : "") + change.toFixed(2) + "%", c: colorVal(change) },
+    { l: "+ haut séance", v: cur + fmt(dayHigh) },
+    { l: "+ bas séance", v: cur + fmt(dayLow) },
+    { l: "+ haut 52s", v: cur + fmt(fiftyTwoHigh), c: "text-emerald-400" },
+    { l: "+ bas 52s", v: cur + fmt(fiftyTwoLow), c: "text-rose-400" },
+    { l: "Volume jour", v: fmtBig(meta.regularMarketVolume || vols[vols.length - 1]) },
+    { l: "Variation période", v: (ytdChange >= 0 ? "+" : "") + ytdChange.toFixed(2) + "%", c: colorVal(ytdChange) }
+  ].map(k => `<div class="grad-border p-3"><div class="text-xs text-slate-400">${k.l}</div><div class="text-lg font-bold mt-1 ${k.c || ""}">${k.v}</div></div>`).join("");
+
+  // Indicateurs techniques
+  const trend = price > mm50Last && mm50Last > mm200Last ? "Forte hausse 📈" :
+                price > mm200Last ? "Hausse 📈" :
+                price < mm50Last && mm50Last < mm200Last ? "Forte baisse 📉" : "Baisse / consolidation 📊";
+  document.getElementById("indicatorsGrid").innerHTML = [
+    { l: "MM 50 jours", v: cur + fmt(mm50Last) },
+    { l: "MM 200 jours", v: cur + fmt(mm200Last) },
+    { l: "Tendance", v: trend },
+    { l: "RSI (14)", v: rsi.toFixed(1) + (rsi > 70 ? " 🔴 surachat" : rsi < 30 ? " 🟢 survente" : " ⚪ neutre") },
+    { l: "Volatilité annuelle", v: volat.toFixed(1) + "%" },
+    { l: "Distance MM200", v: mm200Last ? ((price - mm200Last) / mm200Last * 100).toFixed(2) + "%" : "—" },
+    { l: "Distance + haut 52s", v: ((price - fiftyTwoHigh) / fiftyTwoHigh * 100).toFixed(1) + "%", c: "text-rose-400" },
+    { l: "Distance + bas 52s", v: "+" + ((price - fiftyTwoLow) / fiftyTwoLow * 100).toFixed(1) + "%", c: "text-emerald-400" }
+  ].map(k => `<div class="bg-slate-900/50 rounded-lg p-3 border border-slate-800"><div class="text-xs text-slate-500">${k.l}</div><div class="font-bold mt-1 ${k.c || ""}">${k.v}</div></div>`).join("");
+
+  // Zone d'achat
+  const fib382 = fiftyTwoHigh - (fiftyTwoHigh - fiftyTwoLow) * 0.382;
+  const fib500 = fiftyTwoHigh - (fiftyTwoHigh - fiftyTwoLow) * 0.500;
+  const fib618 = fiftyTwoHigh - (fiftyTwoHigh - fiftyTwoLow) * 0.618;
+  const buyMin = Math.min(mm200Last || fib618, fib618, fiftyTwoLow * 1.05);
+  const buyMax = Math.max(mm50Last || fib382, fib382);
+  let avis;
+  if (price <= buyMin) avis = `<span class="text-emerald-400 font-bold">🟢 OPPORTUNITÉ</span> — Le cours est sous la zone d'achat optimale`;
+  else if (price <= buyMax) avis = `<span class="text-cyan-400 font-bold">🔵 ZONE D'ACHAT</span> — Le cours se situe actuellement dans la fourchette favorable`;
+  else avis = `<span class="text-amber-400 font-bold">🟡 ATTENDRE</span> — Le cours est au-dessus de la zone d'achat optimale`;
+
+  document.getElementById("buyZone").innerHTML = `
+    <div class="text-2xl font-bold">${cur}${fmt(buyMin)} <span class="text-slate-500">→</span> ${cur}${fmt(buyMax)}</div>
+    <p class="text-sm">${avis}</p>
+    <div class="grid grid-cols-2 md:grid-cols-4 gap-2 mt-3 text-xs">
+      <div class="bg-slate-900/50 p-2 rounded"><div class="text-slate-500">Support fort</div><div class="font-semibold">${cur}${fmt(fiftyTwoLow)}</div></div>
+      <div class="bg-slate-900/50 p-2 rounded"><div class="text-slate-500">Fibo 61,8%</div><div class="font-semibold">${cur}${fmt(fib618)}</div></div>
+      <div class="bg-slate-900/50 p-2 rounded"><div class="text-slate-500">Fibo 50%</div><div class="font-semibold">${cur}${fmt(fib500)}</div></div>
+      <div class="bg-slate-900/50 p-2 rounded"><div class="text-slate-500">Fibo 38,2%</div><div class="font-semibold">${cur}${fmt(fib382)}</div></div>
+    </div>
+    <p class="text-[11px] text-slate-500 italic mt-2">⚠️ Estimation technique automatique combinant retracement de Fibonacci, MM200 et plus bas 52 semaines. Ce n'est pas un conseil d'investissement.</p>`;
+
+  // Périodes
+  buildPeriods();
+
+  // Graphique principal
+  if (priceChart) priceChart.destroy();
+  const labels = ts.map(t => new Date(t * 1000).toLocaleDateString("fr-FR", { day: "2-digit", month: "short", year: "2-digit" }));
+  priceChart = new Chart(document.getElementById("priceChart"), {
+    type: "line",
+    data: { labels, datasets: [
+      { label: "Cours", data: closes, borderColor: "#06b6d4",
+        backgroundColor: ctx => { const g = ctx.chart.ctx.createLinearGradient(0,0,0,400); g.addColorStop(0,"rgba(6,182,212,.3)"); g.addColorStop(1,"rgba(0,0,0,0)"); return g; },
+        fill: true, tension: 0.2, pointRadius: 0, borderWidth: 2 },
+      { label: "MM 50", data: mm50, borderColor: "#f59e0b", borderWidth: 1.5, pointRadius: 0, fill: false, borderDash: [5, 3] },
+      { label: "MM 200", data: mm200, borderColor: "#f43f5e", borderWidth: 1.5, pointRadius: 0, fill: false }
+    ]},
+    options: {
+      responsive: true, maintainAspectRatio: false, interaction: { mode: "index", intersect: false },
+      plugins: { legend: { labels: { color: "#cbd5e1" } }, tooltip: { backgroundColor: "#0f172a", borderColor: "#334155", borderWidth: 1 } },
+      scales: { x: { ticks: { color: "#64748b", maxTicksLimit: 10 }, grid: { color: "rgba(148,163,184,.05)" } },
+                y: { ticks: { color: "#64748b" }, grid: { color: "rgba(148,163,184,.08)" } } }
+    }
+  });
+
+  // Volumes (3 derniers mois)
+  if (volumeChart) volumeChart.destroy();
+  const last90 = Math.min(90, ts.length);
+  const volLabels = labels.slice(-last90);
+  const volData = vols.slice(-last90);
+  const volColors = volData.map((v, i) => {
+    const realI = closes.length - last90 + i;
+    return realI > 0 && closes[realI] >= closes[realI - 1] ? "rgba(6,182,212,.7)" : "rgba(244,63,94,.7)";
+  });
+  volumeChart = new Chart(document.getElementById("volumeChart"), {
+    type: "bar",
+    data: { labels: volLabels, datasets: [{ label: "Volume", data: volData, backgroundColor: volColors }] },
+    options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } },
+      scales: { x: { ticks: { color: "#64748b", maxTicksLimit: 6 }, grid: { display: false } },
+                y: { ticks: { color: "#64748b", callback: v => fmtBig(v) }, grid: { color: "rgba(148,163,184,.08)" } } } }
+  });
+
+  // Dividendes
+  const divBox = document.getElementById("dividendsBox");
+  if (divs.length === 0) {
+    divBox.innerHTML = `<p class="text-slate-500 text-sm">Aucun dividende détecté sur la période.</p>
+      <p class="text-xs text-slate-600 mt-2">L'entreprise ne distribue peut-être pas de dividende, ou la donnée n'est pas disponible.</p>`;
+  } else {
+    const sorted = divs.sort((a, b) => b.date - a.date);
+    const totalDiv = sorted.reduce((a, d) => a + d.amount, 0);
+    const yieldEst = (sorted[0].amount / price * 100);
+    divBox.innerHTML = `
+      <div class="flex gap-4 mb-3">
+        <div><div class="text-xs text-slate-500">Dernier versement</div><div class="font-bold text-lg">${cur}${fmt(sorted[0].amount)}</div></div>
+        <div><div class="text-xs text-slate-500">Rendement estimé</div><div class="font-bold text-lg text-emerald-400">~${yieldEst.toFixed(2)}%</div></div>
+        <div><div class="text-xs text-slate-500">Cumul période</div><div class="font-bold text-lg">${cur}${fmt(totalDiv)}</div></div>
+      </div>
+      <div class="text-xs text-slate-400 max-h-32 overflow-y-auto scrollbar">
+        ${sorted.slice(0, 8).map(d => `<div class="flex justify-between py-1 border-b border-slate-800"><span>${dateFR(d.date)}</span><span class="font-semibold">${cur}${fmt(d.amount, 3)}</span></div>`).join("")}
+      </div>`;
+  }
+
+  // Résultats financiers (liens externes — pas d'API gratuite fiable pour les earnings dates)
+  const cleanName = encodeURIComponent(info.name);
+  const symEnc = encodeURIComponent(info.symbol);
+  document.getElementById("lastEarnings").innerHTML = `
+    <a target="_blank" class="block hover:text-cyan-300" href="https://finance.yahoo.com/quote/${symEnc}/financials">▸ Yahoo Finance — Compte de résultat (3 ans)</a>
+    <a target="_blank" class="block hover:text-cyan-300" href="https://finance.yahoo.com/quote/${symEnc}/balance-sheet">▸ Bilan</a>
+    <a target="_blank" class="block hover:text-cyan-300" href="https://finance.yahoo.com/quote/${symEnc}/cash-flow">▸ Flux de trésorerie</a>
+    <a target="_blank" class="block hover:text-cyan-300" href="https://www.boursorama.com/recherche/?searchId=&form%5Bsearch%5D%5BsearchText%5D=${cleanName}">▸ Boursorama — Fiche société</a>
+  `;
+  document.getElementById("nextEarnings").innerHTML = `
+    <a target="_blank" class="block hover:text-cyan-300" href="https://finance.yahoo.com/calendar/earnings?symbol=${symEnc}">▸ Yahoo — Calendrier des publications</a>
+    <a target="_blank" class="block hover:text-cyan-300" href="https://www.zonebourse.com/recherche/instruments/?q=${cleanName}">▸ ZoneBourse — Agenda financier</a>
+    <a target="_blank" class="block hover:text-cyan-300" href="https://www.investing.com/search/?q=${cleanName}">▸ Investing.com — Événements à venir</a>
+    <a target="_blank" class="block hover:text-cyan-300" href="https://fr.tradingview.com/symbols/${symEnc}/">▸ TradingView — Calendrier</a>
+  `;
+
+  // Actualités & liens externes
+  document.getElementById("newsLinks").innerHTML = `
+    ${extLink("📰", "Yahoo Finance News", `https://finance.yahoo.com/quote/${symEnc}/news`, "Toutes les actualités agrégées")}
+    ${extLink("📰", "Google News", `https://news.google.com/search?q=${cleanName}&hl=fr`, "Actualités françaises et mondiales")}
+    ${extLink("📊", "Boursorama", `https://www.boursorama.com/recherche/?form%5Bsearch%5D%5BsearchText%5D=${cleanName}`, "Cours, news, forum, analyses")}
+    ${extLink("🏛️", "ZoneBourse", `https://www.zonebourse.com/recherche/?q=${cleanName}`, "Consensus analystes, recommandations")}
+    ${extLink("📡", "Investing.com", `https://www.investing.com/search/?q=${cleanName}`, "Analyses techniques et news")}
+    ${extLink("📈", "TradingView", `https://fr.tradingview.com/symbols/${symEnc}/`, "Graphique avancé + idées de trading")}
+    ${extLink("🌐", "Site investisseurs", `https://www.google.com/search?q=${cleanName}+investor+relations`, "Communiqués officiels, contrats")}
+    ${extLink("📄", "Contrats & marchés", `https://www.google.com/search?q=${cleanName}+contrat+OR+contract+2026`, "Recherche des derniers contrats signés")}
+  `;
+
+  // Analyse IA
+  const aiTxt = buildAIAnalysis(info, portfolioLine, { price, change, ytdChange, mm50Last, mm200Last, rsi, volat, fiftyTwoHigh, fiftyTwoLow, buyMin, buyMax, divs, cur });
+  document.getElementById("aiAnalysis").innerHTML = aiTxt;
+
+  document.getElementById("detailLoader").classList.add("hidden");
+  document.getElementById("detailBody").classList.remove("hidden");
+}
+
+function extLink(icon, title, href, desc) {
+  return `<a target="_blank" rel="noopener" href="${href}" class="card grad-border p-3 flex items-start gap-3 hover:text-cyan-300">
+    <span class="text-xl">${icon}</span>
+    <div class="flex-1 min-w-0">
+      <div class="font-semibold text-sm">${title}</div>
+      <div class="text-xs text-slate-500 truncate">${desc}</div>
+    </div>
+    <span class="text-cyan-400">↗</span>
+  </a>`;
+}
+
+function buildPeriods() {
+  const periods = [
+    { v: "1y", l: "1 an" },
+    { v: "2y", l: "2 ans" },
+    { v: "5y", l: "5 ans" }
+  ];
+  document.getElementById("detailPeriods").innerHTML = periods.map(p =>
+    `<button data-p="${p.v}" class="px-3 py-1.5 rounded-lg text-xs ${currentRange === p.v ? "bg-gradient-to-r from-cyan-500 to-violet-600 text-white font-semibold" : "bg-slate-900 border border-slate-700 text-slate-400 hover:border-cyan-500"}">${p.l}</button>`
+  ).join("");
+  document.querySelectorAll("[data-p]").forEach(b => b.onclick = async () => {
+    currentRange = b.dataset.p;
+    if (currentTicker) {
+      const r = await yahooChart(currentTicker, "1d", "1m");
+      await loadAndRenderDetail({ symbol: currentTicker, name: r.meta.shortName || currentTicker, exchange: r.meta.fullExchangeName }, null);
+    }
+  });
+}
+
+document.getElementById("refreshBtn").onclick = () => {
+  if (!currentTicker) return;
+  Object.keys(dataCache).forEach(k => { if (k.startsWith(currentTicker)) delete dataCache[k]; });
+  openDetailFromTicker(currentTicker);
+};
+
+function buildAIAnalysis(info, line, d) {
+  const lines = [];
+  const trend = d.price > d.mm50Last && d.mm50Last > d.mm200Last ? "haussière confirmée (cours > MM50 > MM200)" :
+                d.price > d.mm200Last ? "modérément haussière (cours > MM200)" :
+                d.price < d.mm50Last && d.mm50Last < d.mm200Last ? "baissière (cours < MM50 < MM200)" : "neutre / consolidation";
+  lines.push(`📊 <strong>Tendance technique :</strong> ${trend}.`);
+
+  if (d.rsi > 70) lines.push(`🔴 <strong>RSI à ${d.rsi.toFixed(0)}</strong> — l'action est en zone de <em>surachat</em>, un repli technique est possible à court terme.`);
+  else if (d.rsi < 30) lines.push(`🟢 <strong>RSI à ${d.rsi.toFixed(0)}</strong> — l'action est en zone de <em>survente</em>, possible rebond technique.`);
+  else lines.push(`⚪ <strong>RSI à ${d.rsi.toFixed(0)}</strong> — momentum neutre, pas de signal extrême.`);
+
+  const distHaut = ((d.price - d.fiftyTwoHigh) / d.fiftyTwoHigh) * 100;
+  const distBas = ((d.price - d.fiftyTwoLow) / d.fiftyTwoLow) * 100;
+  lines.push(`📏 Le cours est à <strong>${distHaut.toFixed(1)}%</strong> du plus haut 52 semaines et à <strong>+${distBas.toFixed(1)}%</strong> du plus bas.`);
+
+  if (d.price <= d.buyMin) lines.push(`🎯 Le cours est <strong>sous la zone d'achat suggérée</strong> (${d.cur}${fmt(d.buyMin)}–${fmt(d.buyMax)}) — point d'entrée intéressant si la thèse fondamentale tient.`);
+  else if (d.price <= d.buyMax) lines.push(`🎯 Le cours est dans la zone d'achat suggérée (${d.cur}${fmt(d.buyMin)}–${fmt(d.buyMax)}).`);
+  else lines.push(`🎯 Le cours est au-dessus de la zone d'achat (${d.cur}${fmt(d.buyMin)}–${fmt(d.buyMax)}) — patience recommandée pour un meilleur point d'entrée.`);
+
+  if (d.divs.length) {
+    const yieldEst = d.divs[0].amount / d.price * 100;
+    lines.push(`💵 Dividende détecté — rendement courant estimé à <strong>${yieldEst.toFixed(2)}%</strong> (sur dernier versement annualisé).`);
+  } else {
+    lines.push(`💵 Pas de dividende détecté sur la période — action probablement de croissance.`);
+  }
+
+  if (d.volat > 40) lines.push(`⚡ Volatilité annuelle élevée (${d.volat.toFixed(0)}%) — variations importantes attendues, prudence sur la taille de position.`);
+  else if (d.volat > 25) lines.push(`⚡ Volatilité annuelle modérée (${d.volat.toFixed(0)}%).`);
+  else lines.push(`⚡ Volatilité annuelle faible (${d.volat.toFixed(0)}%) — profil défensif.`);
+
+  if (line) {
+    const pmvPct = line.pmvPct;
+    if (pmvPct > 30) lines.push(`💼 <strong>Votre position :</strong> +${pmvPct.toFixed(1)}% — belle plus-value, envisagez éventuellement un allègement partiel pour sécuriser le gain.`);
+    else if (pmvPct < -15) lines.push(`💼 <strong>Votre position :</strong> ${pmvPct.toFixed(1)}% — moins-value significative, réévaluez la thèse d'investissement avant de moyenner à la baisse.`);
+    else lines.push(`💼 <strong>Votre position :</strong> ${pmvPct >= 0 ? "+" : ""}${pmvPct.toFixed(1)}% — situation à surveiller selon votre horizon.`);
+  }
+
+  lines.push(`<p class="text-xs text-slate-500 italic mt-2">⚠️ Synthèse automatique, ne constitue pas un conseil financier.</p>`);
+  return lines.map(l => `<p>${l}</p>`).join("");
+}
+
+/* ============================================================
+   RECHERCHE MANUELLE
+   ============================================================ */
+
+document.getElementById("searchForm").onsubmit = async (e) => {
+  e.preventDefault();
+  const q = document.getElementById("searchInput").value.trim();
+  if (!q) return;
+  const box = document.getElementById("searchResults");
+  box.innerHTML = `<div class="flex items-center gap-2 text-slate-400"><div class="spinner" style="width:18px;height:18px;border-width:2px"></div> Recherche…</div>`;
+  const results = await yahooSearch(q);
+  if (!results.length) {
+    box.innerHTML = `<p class="text-rose-400">❌ Aucun résultat. Essayez le ticker exact (ex: AAPL, AI.PA, MC.PA).</p>`;
+    return;
+  }
+  box.innerHTML = results.slice(0, 6).map(r => `
+    <button class="w-full text-left grad-border p-3 hover:bg-slate-900/50 transition" data-sym="${r.symbol}">
+      <div class="flex justify-between items-center">
+        <div>
+          <div class="font-semibold">${r.shortname || r.longname || r.symbol}</div>
+          <div class="text-xs text-slate-500">${r.symbol} · ${r.exchDisp || r.exchange || ""} · ${r.quoteType || ""}</div>
+        </div>
+        <span class="text-cyan-400">Analyser ▸</span>
+      </div>
+    </button>`).join("");
+  box.querySelectorAll("[data-sym]").forEach(b => b.onclick = () => openDetailFromTicker(b.dataset.sym));
+};
+
+/* ============================================================
+   IA ASSISTANT
+   ============================================================ */
+
+const SUGGESTIONS = [
+  "Quelle est ma meilleure position ?",
+  "Quelle est ma pire position ?",
+  "Mon portefeuille est-il diversifié ?",
+  "Quel est mon investissement total ?",
+  "Combien j'ai gagné au total ?",
+  "Explique-moi le RSI",
+  "Que veut dire MM200 ?",
+  "Qu'est-ce qu'une zone d'achat ?"
+];
+function buildSuggestions() {
+  document.getElementById("suggestions").innerHTML = SUGGESTIONS.map(s =>
+    `<button class="text-xs px-3 py-1.5 rounded-full border border-slate-700 hover:border-cyan-500 text-slate-400 hover:text-cyan-300 transition" data-q="${s}">${s}</button>`
+  ).join("");
+  document.querySelectorAll("[data-q]").forEach(b => b.onclick = () => {
+    document.getElementById("chatInput").value = b.dataset.q;
+    document.getElementById("chatForm").requestSubmit();
+  });
+}
+function aiRespond(q) {
+  q = q.toLowerCase();
+  if (/bonjour|salut|hello|coucou/.test(q)) return "Bonjour ! 👋 Importez votre portefeuille puis posez-moi des questions dessus.";
+  if (/merci/.test(q)) return "Avec plaisir ! 📈";
+  if (/rsi/.test(q)) return "📊 Le **RSI (Relative Strength Index)** est un oscillateur entre 0 et 100. Au-dessus de **70** : surachat (repli possible). En dessous de **30** : survente (rebond possible). Entre les deux : neutre.";
+  if (/mm200|moyenne mobile 200|sma 200/.test(q)) return "📈 La **MM200** est la moyenne des 200 dernières cotations journalières. C'est un indicateur de tendance long terme : si le cours est au-dessus, la tendance est haussière ; en dessous, baissière. Très suivie par les institutionnels.";
+  if (/mm50|moyenne mobile 50/.test(q)) return "📈 La **MM50** lisse les cours sur 50 séances. Elle représente la tendance de moyen terme. Le croisement MM50 / MM200 (Golden Cross / Death Cross) est un signal majeur.";
+  if (/zone d'achat|zone achat|achat/.test(q)) return "🎯 La **zone d'achat** affichée est calculée à partir de 3 niveaux techniques : la MM200, les retracements de Fibonacci 38,2 %–61,8 % entre le + bas et + haut 52 semaines, et le support 52 semaines. C'est un repère, pas un conseil !";
+  if (/per/.test(q)) return "💹 Le **PER** (Price-to-Earnings Ratio) = prix / bénéfice par action. Un PER élevé indique une attente forte, un PER faible une éventuelle sous-évaluation. À comparer entre entreprises du même secteur.";
+  if (/dividende/.test(q)) return "💵 Le **dividende** est la part du bénéfice reversée aux actionnaires. Le rendement = dividende annuel / cours. Attention à un dividende trop élevé : il peut être insoutenable.";
+
+  if (!portfolio.length) return "⚠️ Aucun portefeuille chargé. Importez votre CSV Fortuneo en haut de la page pour que je puisse répondre à vos questions personnalisées.";
+
+  if (/meilleur|gagnante|forte hausse|top/.test(q)) {
+    const best = portfolio.slice().sort((a, b) => b.pmvPct - a.pmvPct)[0];
+    return `🏆 Votre meilleure position est **${best.lib}** avec **${best.pmvPct >= 0 ? "+" : ""}${best.pmvPct.toFixed(2)}%** (+${fmt(best.pmv, 0)} €).`;
+  }
+  if (/pire|perdante|forte baisse/.test(q)) {
+    const worst = portfolio.slice().sort((a, b) => a.pmvPct - b.pmvPct)[0];
+    return `📉 Votre position la moins performante est **${worst.lib}** à **${worst.pmvPct.toFixed(2)}%** (${fmt(worst.pmv, 0)} €).`;
+  }
+  if (/total|valeur|valorisation|combien.*portefeuille/.test(q)) {
+    const total = portfolio.reduce((a, p) => a + p.valor, 0);
+    const inv = portfolio.reduce((a, p) => a + p.pa * p.qty, 0);
+    return `💰 Votre portefeuille vaut **${fmt(total, 0)} €** pour un investissement total de **${fmt(inv, 0)} €**. Soit **${(total - inv >= 0 ? "+" : "") + fmt(total - inv, 0)} €** de +/- value (${((total - inv) / inv * 100).toFixed(2)}%).`;
+  }
+  if (/gagn|perd|combien.*gagn/.test(q)) {
+    const pmv = portfolio.reduce((a, p) => a + p.pmv, 0);
+    return `${pmv >= 0 ? "📈" : "📉"} Vous avez ${pmv >= 0 ? "gagné" : "perdu"} environ **${fmt(Math.abs(pmv), 0)} €** en plus/moins values latentes sur l'ensemble du portefeuille.`;
+  }
+  if (/diversif|réparti|equilibr/.test(q)) {
+    const total = portfolio.reduce((a, p) => a + p.valor, 0);
+    const sorted = portfolio.slice().sort((a, b) => b.valor - a.valor);
+    const topPct = (sorted[0].valor / total * 100).toFixed(1);
+    const conc = sorted[0].lib;
+    return `⚖️ Votre position la plus importante est **${conc}** à **${topPct}%** du portefeuille. ${topPct > 30 ? "⚠️ Concentration élevée — un événement négatif sur cette ligne aurait un fort impact." : "✅ Répartition raisonnable."} Vous avez ${portfolio.length} lignes au total.`;
+  }
+  if (/conseil|acheter|vendre|recommand/.test(q)) return "⚠️ Je ne donne pas de conseil financier personnalisé. Cliquez sur une ligne du portefeuille pour obtenir une analyse technique automatique de chaque action.";
+
+  return `🤔 Je n'ai pas de réponse prête pour cette question. Essayez :
+• « Quelle est ma meilleure position ? »
+• « Mon portefeuille est-il diversifié ? »
+• « Explique-moi le RSI / MM200 / zone d'achat »
+Ou utilisez les suggestions ci-dessous 👇`;
+}
+function chat(msg, who = "user") {
+  const box = document.getElementById("chatBox");
+  const bubble = document.createElement("div");
+  bubble.className = `chat-msg flex ${who === "user" ? "justify-end" : "justify-start"}`;
+  bubble.innerHTML = `<div class="max-w-[85%] rounded-2xl px-4 py-2.5 text-sm ${
+    who === "user"
+      ? "bg-gradient-to-r from-cyan-600 to-violet-600 text-white rounded-br-sm"
+      : "bg-slate-800 border border-slate-700 text-slate-200 rounded-bl-sm"
+  }">${msg.replace(/\*\*(.*?)\*\*/g, "<strong>$1</strong>").replace(/\n/g, "<br>")}</div>`;
+  box.appendChild(bubble);
+  box.scrollTop = box.scrollHeight;
+}
+document.getElementById("chatForm").onsubmit = (e) => {
+  e.preventDefault();
+  const inp = document.getElementById("chatInput");
+  const q = inp.value.trim();
+  if (!q) return;
+  chat(q, "user");
+  inp.value = "";
+  setTimeout(() => chat(aiRespond(q), "ai"), 350);
+};
+setTimeout(() => chat("Bienvenue ! 👋 Importez votre fichier CSV Fortuneo dans la section Portefeuille, puis cliquez sur une ligne pour l'analyser en détail. Vous pouvez aussi me poser des questions ici.", "ai"), 300);
+
+/* ============================================================
+   FAQ
+   ============================================================ */
+
+function buildFAQ() {
+  document.getElementById("faqList").innerHTML = FAQ_DATA.map(f => `
+    <details class="grad-border p-4">
+      <summary class="cursor-pointer font-semibold flex justify-between items-center">
+        <span>${f.q}</span><span class="chev text-cyan-400">▾</span>
+      </summary>
+      <p class="text-slate-400 text-sm mt-3">${f.a}</p>
+    </details>
+  `).join("");
+}
+
+/* ============================================================
+   SCROLL / BACK TOP
+   ============================================================ */
+
+const backTop = document.getElementById("backTop");
+window.addEventListener("scroll", () => {
+  backTop.classList.toggle("show", window.scrollY > 500);
+  const pos = window.scrollY + 120;
+  let active = SECTIONS[0].id;
+  for (const s of SECTIONS) {
+    const el = document.getElementById(s.id);
+    if (el && el.offsetTop <= pos) active = s.id;
+  }
+  document.querySelectorAll(".nav-link").forEach(a => {
+    a.classList.toggle("active", a.getAttribute("href") === "#" + active);
+  });
+});
+backTop.onclick = () => window.scrollTo({ top: 0, behavior: "smooth" });
+
+/* ============================================================
+   INIT
+   ============================================================ */
+
+buildNav();
+buildKPIs();
+buildSuggestions();
+buildFAQ();
+renderPortfolio();
+</script>
+</body>
+</html>
